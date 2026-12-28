@@ -1,50 +1,73 @@
-name: Build and Deploy Simulation Platform
+name: Execute Scheduled Jobs
 
 on:
-  push:
-    branches: [ master ]
+  schedule:
+    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 jobs:
-  build-deploy:
+  run-jobs:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '18'
-          cache: 'npm'
+          node-version: 20
 
-      - name: Install dependencies
-        run: npm ci
+      - run: npm ci
 
-      - name: Build Next.js application
-        run: npm run build
-
-      - name: Install Supabase CLI
-        run: |
-          npm install -g supabase@latest
-
-      - name: Install Vercel CLI
-        run: |
-          npm install -g vercel@latest
-
-      - name: Link Supabase project and run migrations
-        run: |
-          supabase link --project-ref ${{ secrets.SUPABASE_PROJECT_REF }}
-          supabase db push --linked
+      - name: Run due jobs
         env:
-          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-
-      - name: Deploy to Vercel
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          vercel --token ${{ secrets.VERCEL_TOKEN }} --prod
+          node -e "
+          const { createClient } = require('@supabase/supabase-js');
+          const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
 
-      - name: Create GitHub release
-        run: |
-          gh release create ${{ github.sha }} --title "Video Analytics Simulator ${{ github.sha }}" --generate-notes
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          async function main() {
+            const { data: jobs, error } = await supabase
+              .from('simulations')
+              .select('*')
+              .eq('status', 'active')
+              .lte('next_scheduled_action', new Date().toISOString());
+
+            if (error) { console.error(error); process.exit(1); }
+            if (!jobs || jobs.length === 0) { console.log('No due jobs.'); return; }
+
+            for (const job of jobs) {
+              try {
+                const { executeJob, calculateNextAction } = require('./lib/simulation-engine');
+                const result = await executeJob(job);
+                
+                // Update progress
+                await supabase.from('progress').upsert({
+                  simulation_id: job.id,
+                  current_views: (job.current_views || 0) + result.eventsLogged,
+                  updated_at: new Date().toISOString()
+                });
+
+                // Calculate next action
+                const nextAction = calculateNextAction(job.duration_hours);
+                await supabase.from('simulations').update({
+                  next_scheduled_action: nextAction.toISOString()
+                }).eq('id', job.id);
+
+                // Log event
+                await supabase.from('event_logs').insert({
+                  simulation_id: job.id,
+                  event_type: 'session_executed',
+                  timestamp: new Date().toISOString(),
+                  details: JSON.stringify(result)
+                });
+
+                console.log('Job ' + job.name + ' executed. Events: ' + result.eventsLogged);
+              } catch (err) {
+                console.error('Job ' + job.name + ' failed:', err.message);
+              }
+            }
+          }
+
+          main();
+          "
