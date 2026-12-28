@@ -1,138 +1,116 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { scrapeContentLibrary, createSimulation, runSimulation } from "../../lib/content-generator";
-import type { ContentItem } from "../../lib/types";
+import { useState } from "react";
+import { createClient } from "@supabase/supabase-js";
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL!,
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+);
 
 export default function Dashboard() {
-  const [libraryUrl, setLibraryUrl] = useState("");
-  const [simulationName, setSimulationName] = useState("");
-  const [simulationMode, setSimulationMode] = useState<"TARGETED" | "BROAD">("BROAD");
-  const [contents, setContents] = useState<ContentItem[]>([]);
-  const [simulation, setSimulation] = useState<any>(null);
-  const [simulationStatus, setSimulationStatus] = useState<string>("");
+  const [targetUrl, setTargetUrl] = useState("");
+  const [jobName, setJobName] = useState("");
+  const [countA, setCountA] = useState("");
+  const [countB, setCountB] = useState("");
+  const [countC, setCountC] = useState("");
+  const [durationHours, setDurationHours] = useState("");
+  const [dwellPercent, setDwellPercent] = useState("60");
+  const [status, setStatus] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    if (libraryUrl) {
-      const load = async () => {
-        try {
-          const content = await scrapeContentLibrary(libraryUrl);
-          setContents(content);
-        } catch (e) {
-          console.error("Load failed:", e);
-        }
-      };
-      load();
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+
+    if (!targetUrl || !jobName || !countA || !countB || !countC || !durationHours || !dwellPercent) {
+      setStatus("All fields are required.");
+      return;
     }
-  }, [libraryUrl]);
 
-  const handleStartSimulation = () => {
-    if (!simulationName || !contents.length) return;
+    const dp = Number(dwellPercent);
+    if (dp < 10 || dp > 95) {
+      setStatus("Dwell Percent must be between 10 and 95.");
+      return;
+    }
 
+    setSubmitting(true);
     try {
-      const params = {
-        targetViewCount: 1000,
-        targetInteractionCount: 500,
-        targetSubscriptionCount: 100,
-        timeWindowHours: 24,
-        completionRateTarget: 50,
-      };
+      const { error } = await supabase.from("simulations").insert({
+        name: jobName,
+        target_url: targetUrl,
+        views_target: Number(countA),
+        subs_target: Number(countB),
+        likes_target: Number(countC),
+        duration_hours: Number(durationHours),
+        completion_rate: dp,
+        status: "active",
+        next_scheduled_action: new Date().toISOString(),
+      });
 
-      const newSim = createSimulation(
-        contents[0] ? "lib-1" : "lib-1",
-        simulationName,
-        simulationMode,
-        params
-      );
+      if (error) throw error;
 
-      const result = runSimulation(newSim.id, contents, params);
-      setSimulation(newSim);
-      setSimulationStatus(
-        "Simulation created and ran: " + result.totalEvents + " events"
-      );
-    } catch (error) {
-      setSimulationStatus("Error: " + (error as Error).message);
+      setStatus("Job launched. It will begin executing shortly.");
+      setTargetUrl(""); setJobName(""); setCountA(""); setCountB("");
+      setCountC(""); setDurationHours(""); setDwellPercent("60");
+    } catch (err: any) {
+      setStatus("Error: " + (err.message || "Unknown error"));
+    } finally {
+      setSubmitting(false);
     }
-  };
+  }
 
   return (
-    <main className="flex-1 flex flex-col items-center justify-center p-8">
-      <h1 className="text-4xl font-bold text-center mb-8">
-        Video Analytics Simulation Platform
-      </h1>
-      <p className="text-lg text-gray-400 max-w-md text-center">
-        A sandbox for testing video platform engagement metrics and recommendation algorithm behavior
-      </p>
-
-      <div className="mt-8 p-6 bg-gray-800 rounded-lg shadow-md">
-        <h2 className="text-xl font-semibold mb-4">
-          Create New Simulation
-        </h2>
-
-        <div className="flex flex-col space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-300">
-              Library URL
-            </label>
-            <input
-              type="text"
-              value={libraryUrl}
-              onChange={(e) => setLibraryUrl(e.target.value)}
-              className="mt-1 block w-full rounded-md border-gray-600 bg-gray-900 text-gray-100 focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-
-          <div className="flex items-center space-x-4">
-            <label className="block text-sm font-medium text-gray-300">
-              Simulation Name
-            </label>
-            <input
-              type="text"
-              value={simulationName}
-              onChange={(e) => setSimulationName(e.target.value)}
-              className="mt-1 block w-full rounded-md border-gray-600 bg-gray-900 text-gray-100 focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-
-          <div className="flex items-center space-x-4">
-            <label className="block text-sm font-medium text-gray-300">
-              Mode
-            </label>
-            <select
-              value={simulationMode}
-              onChange={(e) =>
-                setSimulationMode(e.target.value as "TARGETED" | "BROAD")
-              }
-              className="mt-1 block w-full rounded-md border-gray-600 bg-gray-900 text-gray-100 focus:ring-blue-500 focus:border-blue-500"
-            >
-              <option value="TARGETED">Targeted</option>
-              <option value="BROAD">Broad</option>
-            </select>
-          </div>
-
-          <div className="flex items-center space-x-4">
-            <button
-              onClick={handleStartSimulation}
-              className="mt-1 bg-blue-500 hover:bg-blue-600 text-white py-2 px-4 rounded-md transition-colors"
-              disabled={!simulationName || !contents.length}
-            >
-              Start Simulation
-            </button>
-          </div>
-        </div>
-
-        {simulation && (
-          <div className="mt-6 p-4 bg-gray-700 rounded-lg shadow-md">
-            <h3 className="text-lg font-semibold mb-2">
-              Simulation Status
-            </h3>
-            <p className="text-gray-300">{simulationStatus}</p>
-            <div className="mt-4">
-              <strong>Status:</strong> {simulationStatus}
-            </div>
-          </div>
-        )}
-      </div>
+    <main style={{ maxWidth: 520, margin: "40px auto", padding: 24, background: "#111", borderRadius: 12, color: "#eee" }}>
+      <h1 style={{ fontSize: 22, marginBottom: 16 }}>Execute Job</h1>
+      <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <label>
+          Target URL
+          <input type="text" required value={targetUrl} onChange={(e) => setTargetUrl(e.target.value)}
+            placeholder="https://www.youtube.com/watch?v=..."
+            style={inputStyle} />
+        </label>
+        <label>
+          Job Name
+          <input type="text" required value={jobName} onChange={(e) => setJobName(e.target.value)}
+            placeholder="e.g. my-campaign-1"
+            style={inputStyle} />
+        </label>
+        <label>
+          Count A
+          <input type="number" required min={1} value={countA} onChange={(e) => setCountA(e.target.value)}
+            placeholder="e.g. 5000" style={inputStyle} />
+        </label>
+        <label>
+          Count B
+          <input type="number" required min={0} value={countB} onChange={(e) => setCountB(e.target.value)}
+            placeholder="e.g. 200" style={inputStyle} />
+        </label>
+        <label>
+          Count C
+          <input type="number" required min={0} value={countC} onChange={(e) => setCountC(e.target.value)}
+            placeholder="e.g. 1000" style={inputStyle} />
+        </label>
+        <label>
+          Duration Window (hours)
+          <input type="number" required min={1} value={durationHours} onChange={(e) => setDurationHours(e.target.value)}
+            placeholder="e.g. 48" style={inputStyle} />
+        </label>
+        <label>
+          Dwell Percent (10-95)
+          <input type="number" required min={10} max={95} value={dwellPercent} onChange={(e) => setDwellPercent(e.target.value)}
+            style={inputStyle} />
+        </label>
+        <button type="submit" disabled={submitting}
+          style={{ padding: "10px 16px", background: "#2563eb", color: "#fff", border: "none", borderRadius: 8, cursor: "pointer", fontWeight: 600 }}>
+          {submitting ? "Launching..." : "Execute"}
+        </button>
+      </form>
+      {status && <p style={{ marginTop: 16, color: status.startsWith("Error") ? "#f87171" : "#4ade80" }}>{status}</p>}
     </main>
   );
 }
+
+const inputStyle: React.CSSProperties = {
+  display: "block", width: "100%", marginTop: 4, padding: 8,
+  background: "#1e1e1e", border: "1px solid #333", borderRadius: 6, color: "#eee",
+};
