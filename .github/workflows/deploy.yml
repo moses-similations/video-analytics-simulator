@@ -1,7 +1,7 @@
 name: Execute Scheduled Jobs
 
 on:
-  schedule:
+  schedule: 
     - cron: '*/10 * * * *'
   workflow_dispatch:
 
@@ -15,7 +15,8 @@ jobs:
         with:
           node-version: 20
 
-      - run: npm ci
+      - name: Install dependencies
+        run: npm ci
 
       - name: Run due jobs
         env:
@@ -25,49 +26,38 @@ jobs:
           node -e "
           const { createClient } = require('@supabase/supabase-js');
           const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_KEY);
-
           async function main() {
             const { data: jobs, error } = await supabase
               .from('simulations')
               .select('*')
               .eq('status', 'active')
               .lte('next_scheduled_action', new Date().toISOString());
-
             if (error) { console.error(error); process.exit(1); }
             if (!jobs || jobs.length === 0) { console.log('No due jobs.'); return; }
-
             for (const job of jobs) {
               try {
                 const { executeJob, calculateNextAction } = require('./lib/simulation-engine');
                 const result = await executeJob(job);
-                
-                // Update progress
                 await supabase.from('progress').upsert({
                   simulation_id: job.id,
                   current_views: (job.current_views || 0) + result.eventsLogged,
                   updated_at: new Date().toISOString()
                 });
-
-                // Calculate next action
                 const nextAction = calculateNextAction(job.duration_hours);
                 await supabase.from('simulations').update({
                   next_scheduled_action: nextAction.toISOString()
                 }).eq('id', job.id);
-
-                // Log event
                 await supabase.from('event_logs').insert({
                   simulation_id: job.id,
                   event_type: 'session_executed',
                   timestamp: new Date().toISOString(),
                   details: JSON.stringify(result)
                 });
-
                 console.log('Job ' + job.name + ' executed. Events: ' + result.eventsLogged);
               } catch (err) {
                 console.error('Job ' + job.name + ' failed:', err.message);
               }
             }
           }
-
           main();
           "
