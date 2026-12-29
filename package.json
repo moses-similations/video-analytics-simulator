@@ -24,5 +24,9 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^5.4.0",
     "tsx": "^4.0.0"
+  },
+  "allowScripts": {
+    "puppeteer@21.11.0": true,
+    "esbuild@0.28.2": true
   }
 }
