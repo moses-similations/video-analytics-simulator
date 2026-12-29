@@ -18,3 +18,5 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          YT_SID: ${{ secrets.YT_SID }}
+          YT_PSID: ${{ secrets.YT_PSID }}
