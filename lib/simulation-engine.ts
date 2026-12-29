@@ -150,7 +150,8 @@ export async function executeJob(job: JobRecord): Promise<{ eventsLogged: number
   });
 
   try {
-    const context = await browser.createBrowserContext();
+    // @ts-ignore
+const context = await browser.createBrowserContext();
     const page = await context.newPage();
 
     await page.setCookie([]);
