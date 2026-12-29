@@ -1,7 +1,7 @@
 -- Enable UUID extension
 create extension if not exists "pgcrypto";
 
--- Libraries table: user manages multiple content libraries
+-- Libraries table
 create table libraries (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null,
@@ -12,29 +12,22 @@ create table libraries (
   updated_at timestamptz default now()
 );
 
--- Simulations table: tracks simulation metadata and status
+-- Simulations table (updated schema)
 create table simulations (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null,
-  library_id uuid references libraries(id) on delete cascade,
   name text not null,
-  mode text not null,
-  parameters jsonb not null,
-  status text not null default 'IDLE',
-  target_view_count integer default 0,
-  target_interaction_count integer default 0,
-  target_subscription_count integer default 0,
-  time_window_hours integer default 24,
-  completion_rate_target integer default 50,
-  current_views integer default 0,
-  current_interactions integer default 0,
-  current_subscriptions integer default 0,
-  next_scheduled timestamptz,
-  created_at timestamptz default now(),
-  updated_at timestamptz default now()
+  target_url text not null,
+  views_target integer,
+  subs_target integer,
+  likes_target integer,
+  duration_hours integer,
+  completion_rate integer,
+  status text not null default 'pending',
+  next_scheduled_action timestamptz,
+  created_at timestamptz default now()
 );
 
--- Content items table: scraped/stored content per library
+-- Content items table
 create table content_items (
   id uuid primary key default gen_random_uuid(),
   library_id uuid references libraries(id) on delete cascade,
@@ -47,23 +40,20 @@ create table content_items (
   added_at timestamptz default now()
 );
 
--- Progress table: tracks current counts and next scheduled run per simulation
+-- Progress table (simulation_id as PK)
 create table progress (
-  id uuid primary key default gen_random_uuid(),
-  simulation_id uuid references simulations(id) on delete cascade,
+  simulation_id uuid primary key references simulations(id) on delete cascade,
   current_views integer default 0,
-  current_interactions integer default 0,
-  current_subscriptions integer default 0,
-  next_scheduled timestamptz,
+  current_subs integer default 0,
+  current_likes integer default 0,
   updated_at timestamptz default now()
 );
 
--- Event logs table: records all simulation events
+-- Event logs table
 create table event_logs (
   id uuid primary key default gen_random_uuid(),
   simulation_id uuid references simulations(id) on delete cascade,
   event_type text not null,
-  content_id uuid references content_items(id) on delete set null,
   timestamp timestamptz default now(),
   details jsonb default '{}'
 );
@@ -82,8 +72,8 @@ create policy "Allow all on progress" on progress for all using (true);
 create policy "Allow all on event_logs" on event_logs for all using (true);
 
 -- Indexes
-create index idx_simulations_user_id on simulations(user_id);
 create index idx_simulations_status on simulations(status);
+create index idx_simulations_next_scheduled_action on simulations(next_scheduled_action);
 create index idx_content_items_library_id on content_items(library_id);
 create index idx_event_logs_simulation_id on event_logs(simulation_id);
 create index idx_progress_simulation_id on progress(simulation_id);
